@@ -6,7 +6,7 @@
 <title>Metronome</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#2547d0">
-<meta name="claude:search" content="A metronome for practising music. Set the tempo with a slider, buttons or tap tempo, choose beats per bar, and start a steady click with an accented first beat. There is no accent on the first beat. A large tempo number and beat dots on a plain blue-toned screen. Every beat sounds the same.">
+<meta name="claude:search" content="A metronome for practising music. Set the tempo with a slider, buttons or tap tempo, choose beats per bar, and start a steady click with an accented first beat. A large tempo number and beat dots on a plain blue-toned screen. The first-beat accent can be switched off.">
 <style>
 :root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#eef1f6;--ink:#17233c;--card:#fff;--accent:#2547d0;--on:#fff;color-scheme:light}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121a2b;--ink:#e8edf8;--card:#1e2940;--accent:#8ea6ff;--on:#121a2b;color-scheme:dark}}
@@ -32,6 +32,7 @@ button,select{flex:1;font:inherit;font-size:1.1rem;padding:.8rem;border:0;border
 <input id="range" type="range" min="30" max="240" value="100" aria-label="Tempo">
 <div class="row"><button data-d="-5">−5</button><button data-d="-1">−1</button><button data-d="1">+1</button><button data-d="5">+5</button></div>
 <div class="row"><select id="beats" aria-label="Beats per bar"><option value="2">2 beats</option><option value="3">3 beats</option><option value="4" selected>4 beats</option><option value="6">6 beats</option></select><button id="tap">Tap tempo</button></div>
+<label style="display:block;margin:1rem 0"><input id="accent" type="checkbox" checked style="width:auto"> Accent first beat</label>
 <button id="go">Start</button>
 </main>
 <script>
@@ -39,16 +40,20 @@ const $=id=>document.getElementById(id);
 let bpm=100,beats=4,ctx,timer,next=0,beat=0,taps=[],queued=[];
 function setBpm(v){bpm=Math.min(240,Math.max(30,Math.round(v)));$('bpm').textContent=bpm;$('range').value=bpm}
 function draw(){beats=+$('beats').value;$('dots').innerHTML='<i></i>'.repeat(beats);beat=0}
-function click(t){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=1000;g.gain.setValueAtTime(.8,t);g.gain.exponentialRampToValueAtTime(.001,t+.05);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.06)}
-function schedule(){while(next<ctx.currentTime+.1){click(next);const b=beat;queued.push(setTimeout(()=>[...$('dots').children].forEach((d,i)=>d.className=i===b?'on':''),(next-ctx.currentTime)*1000));next+=60/bpm;beat=(beat+1)%beats}}
-function stop(){clearInterval(timer);timer=null;queued.forEach(clearTimeout);queued=[];if(ctx){ctx.close();ctx=null}$('go').textContent='Start';draw()}
-$('go').onclick=()=>{if(timer)return stop();ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume();beat=0;next=ctx.currentTime+.05;schedule();timer=setInterval(schedule,25);$('go').textContent='Stop'};
+function click(t,first){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=first?1600:1000;g.gain.setValueAtTime(.8,t);g.gain.exponentialRampToValueAtTime(.001,t+.05);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.06)}
+function schedule(){while(next<ctx.currentTime+.1){click(next,beat===0&&$('accent').checked);const b=beat;queued.push(setTimeout(()=>[...$('dots').children].forEach((d,i)=>d.className=i===b?'on':''),(next-ctx.currentTime)*1000));next+=60/bpm;beat=(beat+1)%beats}}
+let lock=null;
+async function keepAwake(){try{const l=await navigator.wakeLock.request('screen');if(timer&&!lock)lock=l;else l.release()}catch(e){}}
+function stop(){if(lock){lock.release();lock=null}clearInterval(timer);timer=null;queued.forEach(clearTimeout);queued=[];if(ctx){ctx.close();ctx=null}$('go').textContent='Start';draw()}
+$('go').onclick=()=>{if(timer)return stop();ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume();beat=0;next=ctx.currentTime+.05;schedule();timer=setInterval(schedule,25);$('go').textContent='Stop';keepAwake()};
 $('range').oninput=e=>setBpm(+e.target.value);
 document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>setBpm(bpm+ +b.dataset.d));
 $('beats').onchange=draw;
 $('tap').onclick=()=>{const n=performance.now();if(taps.length&&n-taps[taps.length-1]>2000)taps=[];taps.push(n);taps=taps.slice(-5);if(taps.length>1)setBpm(60000*(taps.length-1)/(n-taps[0]))};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&timer)stop()});
 draw();
+try{$('accent').checked=localStorage.getItem('accent')!=='off'}catch(e){}
+$('accent').onchange=()=>{try{localStorage.setItem('accent',$('accent').checked?'on':'off')}catch(e){}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
 </body>
